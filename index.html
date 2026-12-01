@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="/toka-web/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A new Flutter project.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="theme-color" content="#005C55">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Toka">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Toka</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body style="background-color: #F7FAF8;">
+  <script>
+    // iOS Safari rejects video.play() with AbortError when mobile_scanner
+    // calls play() on a detached <video> (before HtmlElementView mounts it)
+    // or when playsInline/muted are missing. Temporarily host the container
+    // off-screen so play() succeeds with real videoWidth/videoHeight, then
+    // clean up once Flutter moves it into the visible platform view.
+    (function () {
+      var origCreate = Document.prototype.createElement;
+      Document.prototype.createElement = function (tagName, options) {
+        var el = origCreate.call(this, tagName, options);
+        if (typeof tagName === 'string' && tagName.toLowerCase() === 'video') {
+          el.playsInline = true;
+          el.muted = true;
+          el.setAttribute('playsinline', '');
+          el.setAttribute('webkit-playsinline', '');
+          el.setAttribute('muted', '');
+        }
+        return el;
+      };
+
+      function waitForDimensions(video) {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          return Promise.resolve();
+        }
+        return new Promise(function (resolve) {
+          var done = false;
+          function finish() {
+            if (done) return;
+            done = true;
+            video.removeEventListener('loadedmetadata', finish);
+            video.removeEventListener('loadeddata', finish);
+            clearTimeout(timer);
+            resolve();
+          }
+          video.addEventListener('loadedmetadata', finish);
+          video.addEventListener('loadeddata', finish);
+          var timer = setTimeout(finish, 1500);
+        });
+      }
+
+      var origPlay = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        var el = this;
+        if (el instanceof HTMLVideoElement && el.srcObject) {
+          el.playsInline = true;
+          el.muted = true;
+          el.setAttribute('playsinline', '');
+          el.setAttribute('webkit-playsinline', '');
+          el.setAttribute('muted', '');
+
+          if (!el.isConnected && document.body) {
+            var host = el.parentElement || el;
+            var staging = origCreate.call(document, 'div');
+            staging.setAttribute('data-toka-video-staging', '1');
+            staging.style.cssText =
+              'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;' +
+              'opacity:0;pointer-events:none;overflow:hidden;';
+            staging.appendChild(host);
+            document.body.appendChild(staging);
+
+            var ticks = 0;
+            function watchReparent() {
+              ticks += 1;
+              if (host.parentElement !== staging) {
+                staging.remove();
+                if (el.srcObject && el.paused) {
+                  origPlay.call(el).catch(function () {});
+                }
+                return;
+              }
+              if (!el.srcObject || ticks > 300) {
+                staging.remove();
+                return;
+              }
+              requestAnimationFrame(watchReparent);
+            }
+            requestAnimationFrame(watchReparent);
+          }
+
+          return origPlay
+            .call(el)
+            .then(function () {
+              return waitForDimensions(el);
+            })
+            .catch(function (err) {
+              if (err && err.name === 'AbortError') {
+                return waitForDimensions(el).then(function () {
+                  return origPlay.call(el).catch(function () {});
+                });
+              }
+              throw err;
+            });
+        }
+        return origPlay.call(el);
+      };
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
